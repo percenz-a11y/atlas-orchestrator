@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '../types/models';
+import {
+  MAX_NOTE_LENGTH,
+  validateBackupFile,
+  validateCategoryInput,
+  validateExpenseInput,
+} from './validation';
+
+describe('validateExpenseInput', () => {
+  const valid = { amountCents: 1000, date: '2024-01-15', categoryId: 'cat-1', note: 'coffee' };
+
+  it('accepts a well-formed expense', () => {
+    const result = validateExpenseInput(valid);
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a negative amount', () => {
+    const result = validateExpenseInput({ ...valid, amountCents: -1 });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a non-integer amount', () => {
+    const result = validateExpenseInput({ ...valid, amountCents: 10.5 });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an invalid date', () => {
+    const result = validateExpenseInput({ ...valid, date: '2024-02-30' });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a missing category', () => {
+    const result = validateExpenseInput({ ...valid, categoryId: '' });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a note over the max length', () => {
+    const result = validateExpenseInput({ ...valid, note: 'x'.repeat(MAX_NOTE_LENGTH + 1) });
+    expect(result.ok).toBe(false);
+  });
+
+  it('defaults a missing note to empty string', () => {
+    const { note, ...rest } = valid;
+    const result = validateExpenseInput(rest);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.note).toBe('');
+  });
+});
+
+describe('validateCategoryInput', () => {
+  const valid = { name: 'Groceries', color: '#336699', monthlyBudget: 10000 };
+
+  it('accepts a well-formed category', () => {
+    expect(validateCategoryInput(valid).ok).toBe(true);
+  });
+
+  it('accepts a null monthlyBudget', () => {
+    expect(validateCategoryInput({ ...valid, monthlyBudget: null }).ok).toBe(true);
+  });
+
+  it('rejects an empty name', () => {
+    expect(validateCategoryInput({ ...valid, name: '  ' }).ok).toBe(false);
+  });
+
+  it('rejects a malformed color', () => {
+    expect(validateCategoryInput({ ...valid, color: 'blue' }).ok).toBe(false);
+  });
+
+  it('rejects a negative monthlyBudget', () => {
+    expect(validateCategoryInput({ ...valid, monthlyBudget: -1 }).ok).toBe(false);
+  });
+});
+
+describe('validateBackupFile', () => {
+  function validBackup() {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: '2024-01-01T00:00:00.000Z',
+      settings: { currencyCode: 'USD', locale: 'en-US', schemaVersion: SCHEMA_VERSION, updatedAt: '2024-01-01T00:00:00.000Z' },
+      categories: [
+        { id: 'cat-1', name: 'Groceries', color: '#336699', monthlyBudget: 10000, createdAt: '2024-01-01T00:00:00.000Z', updatedAt: '2024-01-01T00:00:00.000Z' },
+      ],
+      expenses: [
+        { id: 'exp-1', amountCents: 500, date: '2024-01-15', categoryId: 'cat-1', note: '', createdAt: '2024-01-15T00:00:00.000Z', updatedAt: '2024-01-15T00:00:00.000Z' },
+      ],
+    };
+  }
+
+  it('accepts a well-formed backup', () => {
+    const result = validateBackupFile(validBackup());
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a mismatched schema version', () => {
+    const backup = validBackup();
+    backup.schemaVersion = 999;
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.path === 'schemaVersion')).toBe(true);
+  });
+
+  it('rejects an unsupported currency', () => {
+    const backup = validBackup();
+    backup.settings.currencyCode = 'ZZZ';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects duplicate category ids', () => {
+    const backup = validBackup();
+    backup.categories.push({ ...backup.categories[0] });
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.message.includes('Duplicate category id'))).toBe(true);
+  });
+
+  it('rejects duplicate expense ids', () => {
+    const backup = validBackup();
+    backup.expenses.push({ ...backup.expenses[0] });
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.message.includes('Duplicate expense id'))).toBe(true);
+  });
+
+  it('rejects an expense referencing a category id absent from the same file', () => {
+    const backup = validBackup();
+    backup.expenses[0].categoryId = 'does-not-exist';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.message.includes('does not exist'))).toBe(true);
+  });
+
+  it('collects every error rather than stopping at the first', () => {
+    const backup = validBackup();
+    backup.schemaVersion = 999;
+    backup.settings.currencyCode = 'ZZZ';
+    backup.expenses[0].categoryId = 'does-not-exist';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('rejects a non-object payload', () => {
+    const result = validateBackupFile('not an object');
+    expect(result.ok).toBe(false);
+  });
+});

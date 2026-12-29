@@ -1,0 +1,254 @@
+import type { BackupFile, Category, Expense } from '../types/models';
+import { SCHEMA_VERSION } from '../types/models';
+import { isSupportedCurrency } from './currency';
+import { isValidDateString } from './month';
+
+export interface ValidationError {
+  path: string;
+  message: string;
+}
+
+export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: ValidationError[] };
+
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5MB
+export const MAX_NOTE_LENGTH = 200;
+export const MAX_CATEGORY_NAME_LENGTH = 60;
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+// Control character code points to strip from free text, keeping tab (9),
+// newline (10) and carriage return (13). Built from numeric code points
+// rather than a regex escape literal to avoid any ambiguity about raw bytes
+// ending up in this source file.
+const STRIPPED_CONTROL_CODES: ReadonlySet<number> = new Set([
+  ...Array.from({ length: 9 }, (_, i) => i), // 0..8
+  11,
+  12,
+  ...Array.from({ length: 18 }, (_, i) => i + 14), // 14..31
+  127,
+]);
+
+/** Strips control characters (keeping tab/newline/CR) from free-text input. */
+function stripControlChars(s: string): string {
+  let result = '';
+  for (const ch of s) {
+    const code = ch.codePointAt(0);
+    if (code !== undefined && !STRIPPED_CONTROL_CODES.has(code)) result += ch;
+  }
+  return result;
+}
+
+export type ExpenseInput = Omit<Expense, 'id' | 'createdAt' | 'updatedAt'>;
+export type CategoryInput = Pick<Category, 'name' | 'color' | 'monthlyBudget'>;
+
+export function validateExpenseInput(input: unknown): ValidationResult<ExpenseInput> {
+  const errors: ValidationError[] = [];
+
+  if (!isPlainObject(input)) {
+    return { ok: false, errors: [{ path: '', message: 'Expense must be an object.' }] };
+  }
+
+  const amountCents = input.amountCents;
+  if (!isNonNegativeInteger(amountCents)) {
+    errors.push({ path: 'amountCents', message: 'Amount must be a non-negative integer number of cents.' });
+  }
+
+  const date = input.date;
+  if (typeof date !== 'string' || !isValidDateString(date)) {
+    errors.push({ path: 'date', message: 'Date must be a valid YYYY-MM-DD calendar date.' });
+  }
+
+  const categoryId = input.categoryId;
+  if (typeof categoryId !== 'string' || categoryId.length === 0) {
+    errors.push({ path: 'categoryId', message: 'A category is required.' });
+  }
+
+  let note = input.note;
+  if (note === undefined || note === null) {
+    note = '';
+  }
+  if (typeof note !== 'string') {
+    errors.push({ path: 'note', message: 'Note must be a string.' });
+  } else if (note.length > MAX_NOTE_LENGTH) {
+    errors.push({ path: 'note', message: `Note must be at most ${MAX_NOTE_LENGTH} characters.` });
+  }
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    value: {
+      amountCents: amountCents as number,
+      date: date as string,
+      categoryId: categoryId as string,
+      note: stripControlChars(note as string),
+    },
+  };
+}
+
+export function validateCategoryInput(input: unknown): ValidationResult<CategoryInput> {
+  const errors: ValidationError[] = [];
+
+  if (!isPlainObject(input)) {
+    return { ok: false, errors: [{ path: '', message: 'Category must be an object.' }] };
+  }
+
+  const rawName = input.name;
+  const name = typeof rawName === 'string' ? rawName.trim() : '';
+  if (typeof rawName !== 'string' || name.length === 0) {
+    errors.push({ path: 'name', message: 'Name is required.' });
+  } else if (name.length > MAX_CATEGORY_NAME_LENGTH) {
+    errors.push({ path: 'name', message: `Name must be at most ${MAX_CATEGORY_NAME_LENGTH} characters.` });
+  }
+
+  const color = input.color;
+  if (typeof color !== 'string' || !HEX_COLOR_RE.test(color)) {
+    errors.push({ path: 'color', message: 'Color must be a 6-digit hex code, e.g. #3366cc.' });
+  }
+
+  const monthlyBudget = input.monthlyBudget;
+  if (monthlyBudget !== null && !isNonNegativeInteger(monthlyBudget)) {
+    errors.push({ path: 'monthlyBudget', message: 'Monthly budget must be null or a non-negative integer number of cents.' });
+  }
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    value: {
+      name,
+      color: color as string,
+      monthlyBudget: monthlyBudget as number | null,
+    },
+  };
+}
+
+/**
+ * Full-payload validation for a restore. Collects ALL errors (does not fail
+ * fast) so the user sees a complete picture, and never touches storage/ —
+ * callers (features/backup/importJson.ts) only proceed to storage/restoreAll.ts
+ * once this returns ok:true, so a failed restore structurally cannot have
+ * written anything.
+ */
+export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
+  const errors: ValidationError[] = [];
+
+  if (!isPlainObject(raw)) {
+    return { ok: false, errors: [{ path: '', message: 'Backup file must be a JSON object.' }] };
+  }
+
+  if (raw.schemaVersion !== SCHEMA_VERSION) {
+    errors.push({
+      path: 'schemaVersion',
+      message: `Unsupported backup schema version "${String(raw.schemaVersion)}". Expected ${SCHEMA_VERSION}.`,
+    });
+  }
+
+  if (typeof raw.exportedAt !== 'string' || raw.exportedAt.length === 0) {
+    errors.push({ path: 'exportedAt', message: 'exportedAt must be a non-empty string.' });
+  }
+
+  const settingsRaw = raw.settings;
+  if (!isPlainObject(settingsRaw)) {
+    errors.push({ path: 'settings', message: 'settings must be an object.' });
+  } else {
+    if (typeof settingsRaw.currencyCode !== 'string' || !isSupportedCurrency(settingsRaw.currencyCode)) {
+      errors.push({ path: 'settings.currencyCode', message: 'settings.currencyCode is not a supported currency.' });
+    }
+    if (typeof settingsRaw.locale !== 'string' || settingsRaw.locale.length === 0) {
+      errors.push({ path: 'settings.locale', message: 'settings.locale must be a non-empty string.' });
+    }
+  }
+
+  const categoriesRaw = raw.categories;
+  const validCategories: Category[] = [];
+  const categoryIds = new Set<string>();
+  if (!Array.isArray(categoriesRaw)) {
+    errors.push({ path: 'categories', message: 'categories must be an array.' });
+  } else {
+    categoriesRaw.forEach((entry, index) => {
+      if (!isPlainObject(entry) || typeof entry.id !== 'string' || entry.id.length === 0) {
+        errors.push({ path: `categories[${index}].id`, message: 'Category id must be a non-empty string.' });
+        return;
+      }
+      if (categoryIds.has(entry.id)) {
+        errors.push({ path: `categories[${index}].id`, message: `Duplicate category id "${entry.id}".` });
+        return;
+      }
+      const result = validateCategoryInput(entry);
+      if (!result.ok) {
+        result.errors.forEach((e) =>
+          errors.push({ path: `categories[${index}].${e.path}`, message: e.message }),
+        );
+        return;
+      }
+      categoryIds.add(entry.id);
+      const createdAt = typeof entry.createdAt === 'string' ? entry.createdAt : new Date().toISOString();
+      const updatedAt = typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString();
+      validCategories.push({ id: entry.id, ...result.value, createdAt, updatedAt });
+    });
+  }
+
+  const expensesRaw = raw.expenses;
+  const validExpenses: Expense[] = [];
+  const expenseIds = new Set<string>();
+  if (!Array.isArray(expensesRaw)) {
+    errors.push({ path: 'expenses', message: 'expenses must be an array.' });
+  } else {
+    expensesRaw.forEach((entry, index) => {
+      if (!isPlainObject(entry) || typeof entry.id !== 'string' || entry.id.length === 0) {
+        errors.push({ path: `expenses[${index}].id`, message: 'Expense id must be a non-empty string.' });
+        return;
+      }
+      if (expenseIds.has(entry.id)) {
+        errors.push({ path: `expenses[${index}].id`, message: `Duplicate expense id "${entry.id}".` });
+        return;
+      }
+      const result = validateExpenseInput(entry);
+      if (!result.ok) {
+        result.errors.forEach((e) =>
+          errors.push({ path: `expenses[${index}].${e.path}`, message: e.message }),
+        );
+        return;
+      }
+      if (!categoryIds.has(result.value.categoryId)) {
+        errors.push({
+          path: `expenses[${index}].categoryId`,
+          message: `References category id "${result.value.categoryId}" which does not exist in this backup file.`,
+        });
+        return;
+      }
+      expenseIds.add(entry.id);
+      const createdAt = typeof entry.createdAt === 'string' ? entry.createdAt : new Date().toISOString();
+      const updatedAt = typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString();
+      validExpenses.push({ id: entry.id, ...result.value, createdAt, updatedAt });
+    });
+  }
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  const settings = settingsRaw as Record<string, unknown>;
+  return {
+    ok: true,
+    value: {
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: raw.exportedAt as string,
+      settings: {
+        currencyCode: settings.currencyCode as string,
+        locale: settings.locale as string,
+        schemaVersion: SCHEMA_VERSION,
+        updatedAt: typeof settings.updatedAt === 'string' ? (settings.updatedAt as string) : new Date().toISOString(),
+      },
+      categories: validCategories,
+      expenses: validExpenses,
+    },
+  };
+}
