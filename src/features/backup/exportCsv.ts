@@ -9,9 +9,15 @@ const FORMULA_PREFIX_CHARS = new Set(['=', '+', '-', '@']);
  * apostrophe so it's always treated as literal text when opened in Excel or
  * Google Sheets. Applied to every text field (note, category name), not just
  * numeric ones, since an attacker-controlled note is the likely vector.
+ *
+ * Checked after trimming leading whitespace/control characters (space, tab,
+ * CR, LF, etc.) — some import tools treat "  =1+1" the same as "=1+1" when
+ * evaluating formulas, so the dangerous character can't be assumed to only
+ * ever land at index 0 of the raw string.
  */
 function guardFormulaInjection(value: string): string {
-  if (value.length > 0 && FORMULA_PREFIX_CHARS.has(value[0])) return `'${value}`;
+  const firstMeaningfulChar = value.trimStart()[0];
+  if (firstMeaningfulChar !== undefined && FORMULA_PREFIX_CHARS.has(firstMeaningfulChar)) return `'${value}`;
   return value;
 }
 

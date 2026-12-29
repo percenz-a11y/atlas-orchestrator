@@ -11,7 +11,12 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt' (not 'autoUpdate') so a waiting service worker is never
+      // activated/reloaded automatically — src/offline/useOfflineReady.ts only
+      // calls updateServiceWorker() when the user clicks the in-app "Update
+      // available" banner. 'autoUpdate' would apply updates (and reload the
+      // page) in the background regardless of that banner.
+      registerType: 'prompt',
       injectRegister: 'auto',
       includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'],
       manifest: {

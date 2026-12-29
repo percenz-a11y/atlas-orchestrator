@@ -91,6 +91,7 @@ export default function App() {
         <section aria-label="Expenses">
           <h2>{editingExpense ? 'Edit expense' : 'Add expense'}</h2>
           <ExpenseForm
+            key={editingExpense?.id ?? 'new'}
             categories={categoriesState.categories}
             initialValues={editingValues}
             submitLabel={editingExpense ? 'Save changes' : 'Add expense'}

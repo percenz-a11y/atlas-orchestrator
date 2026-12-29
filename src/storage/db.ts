@@ -57,6 +57,14 @@ export function openDb(): Promise<IDBDatabase> {
 
     request.onsuccess = () => {
       openConnection = request.result;
+      // If another tab needs a newer schema version, close this connection so
+      // its upgrade isn't blocked; the next openDb() call here will reopen
+      // fresh and pick up the new schema via onupgradeneeded.
+      openConnection.onversionchange = () => {
+        openConnection?.close();
+        openConnection = null;
+        dbPromise = null;
+      };
       resolve(request.result);
     };
 

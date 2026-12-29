@@ -36,6 +36,15 @@ describe('buildExpenseCsv formula-injection guard', () => {
     expect(csv).toContain('lunch');
     expect(csv).not.toContain("'lunch");
   });
+
+  it.each(['  =1+1', '\t=1+1', '\r=1+1'])(
+    'prefixes a note with leading whitespace before a formula char ("%s")',
+    (note) => {
+      const csv = buildExpenseCsv([makeExpense({ note })], [category], 'USD');
+      const dataLine = csv.split('\r\n')[1];
+      expect(dataLine).toContain(`'${note}`);
+    },
+  );
 });
 
 describe('buildExpenseCsv RFC 4180 quoting', () => {

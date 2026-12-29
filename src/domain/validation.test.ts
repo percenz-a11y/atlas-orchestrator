@@ -25,6 +25,11 @@ describe('validateExpenseInput', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('rejects an amount beyond Number.MAX_SAFE_INTEGER', () => {
+    const result = validateExpenseInput({ ...valid, amountCents: Number.MAX_SAFE_INTEGER + 2 });
+    expect(result.ok).toBe(false);
+  });
+
   it('rejects an invalid date', () => {
     const result = validateExpenseInput({ ...valid, date: '2024-02-30' });
     expect(result.ok).toBe(false);
@@ -103,6 +108,21 @@ describe('validateBackupFile', () => {
   it('rejects an unsupported currency', () => {
     const backup = validBackup();
     backup.settings.currencyCode = 'ZZZ';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a malformed locale that would crash Intl.NumberFormat at render time', () => {
+    const backup = validBackup();
+    backup.settings.locale = '_';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.path === 'settings.locale')).toBe(true);
+  });
+
+  it('rejects an expense amount beyond Number.MAX_SAFE_INTEGER', () => {
+    const backup = validBackup();
+    backup.expenses[0].amountCents = Number.MAX_SAFE_INTEGER + 2;
     const result = validateBackupFile(backup);
     expect(result.ok).toBe(false);
   });

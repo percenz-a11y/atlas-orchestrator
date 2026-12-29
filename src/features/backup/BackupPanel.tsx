@@ -15,23 +15,35 @@ export interface BackupPanelProps {
 export function BackupPanel({ currencyCode, onRestored }: BackupPanelProps) {
   const [importErrors, setImportErrors] = useState<ValidationError[]>([]);
   const [status, setStatus] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handleExportJson() {
-    const backup = await buildBackupFile();
-    downloadBackupFile(backup);
+    setOperationError(null);
+    try {
+      const backup = await buildBackupFile();
+      downloadBackupFile(backup);
+    } catch (e) {
+      setOperationError(e instanceof Error ? e.message : 'Failed to export JSON backup.');
+    }
   }
 
   async function handleExportCsv() {
-    const [expenses, categories] = await Promise.all([listExpenses(), listCategories()]);
-    const csv = buildExpenseCsv(expenses, categories, currencyCode);
-    downloadCsv(csv, `expense-tracker-${new Date().toISOString().slice(0, 10)}.csv`);
+    setOperationError(null);
+    try {
+      const [expenses, categories] = await Promise.all([listExpenses(), listCategories()]);
+      const csv = buildExpenseCsv(expenses, categories, currencyCode);
+      downloadCsv(csv, `expense-tracker-${new Date().toISOString().slice(0, 10)}.csv`);
+    } catch (e) {
+      setOperationError(e instanceof Error ? e.message : 'Failed to export CSV.');
+    }
   }
 
   async function handleImportChange(file: File | undefined) {
     if (!file) return;
     setImportErrors([]);
     setStatus(null);
+    setOperationError(null);
 
     const confirmed = window.confirm(
       'Restoring a backup will REPLACE ALL current data (expenses, categories, and settings). This cannot be undone. Continue?',
@@ -41,12 +53,16 @@ export function BackupPanel({ currencyCode, onRestored }: BackupPanelProps) {
       return;
     }
 
-    const outcome = await importBackupFile(file);
-    if (outcome.ok) {
-      setStatus('Backup restored successfully.');
-      onRestored();
-    } else {
-      setImportErrors(outcome.errors);
+    try {
+      const outcome = await importBackupFile(file);
+      if (outcome.ok) {
+        setStatus('Backup restored successfully.');
+        onRestored();
+      } else {
+        setImportErrors(outcome.errors);
+      }
+    } catch (e) {
+      setOperationError(e instanceof Error ? e.message : 'Failed to restore backup.');
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
@@ -74,6 +90,7 @@ export function BackupPanel({ currencyCode, onRestored }: BackupPanelProps) {
       <p>Restoring replaces all current data. This cannot be undone.</p>
 
       {status && <p role="status">{status}</p>}
+      {operationError && <p role="alert">{operationError}</p>}
 
       {importErrors.length > 0 && (
         <div role="alert">

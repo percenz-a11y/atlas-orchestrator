@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Category } from '../../types/models';
-import { ExpenseForm } from './ExpenseForm';
+import { ExpenseForm, type ExpenseFormValues } from './ExpenseForm';
 
 const categories: Category[] = [
   { id: 'cat-1', name: 'Groceries', color: '#336699', monthlyBudget: null, createdAt: '', updatedAt: '' },
@@ -56,5 +56,37 @@ describe('ExpenseForm', () => {
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(await screen.findByText(/non-negative integer/i)).toBeInTheDocument();
+  });
+
+  it('shows the new initialValues when remounted via a changed key (regression: App.tsx reuses this component across different edit targets)', () => {
+    const valuesA: ExpenseFormValues = { amount: '10.00', date: '2024-01-01', categoryId: 'cat-1', note: 'first' };
+    const valuesB: ExpenseFormValues = { amount: '20.00', date: '2024-02-02', categoryId: 'cat-1', note: 'second' };
+
+    const { rerender } = render(
+      <ExpenseForm key="exp-a" categories={categories} initialValues={valuesA} onSubmit={vi.fn()} />,
+    );
+    expect(screen.getByLabelText('Amount')).toHaveValue('10.00');
+    expect(screen.getByLabelText('Note')).toHaveValue('first');
+
+    // Simulates App.tsx selecting a different expense to edit: a new `key` forces
+    // a fresh component instance instead of reusing stale useState from the first mount.
+    rerender(<ExpenseForm key="exp-b" categories={categories} initialValues={valuesB} onSubmit={vi.fn()} />);
+
+    expect(screen.getByLabelText('Amount')).toHaveValue('20.00');
+    expect(screen.getByLabelText('Note')).toHaveValue('second');
+  });
+
+  it('resets to empty values when switching from editing back to "new" via a changed key', () => {
+    const valuesA: ExpenseFormValues = { amount: '10.00', date: '2024-01-01', categoryId: 'cat-1', note: 'first' };
+
+    const { rerender } = render(
+      <ExpenseForm key="exp-a" categories={categories} initialValues={valuesA} onSubmit={vi.fn()} />,
+    );
+    expect(screen.getByLabelText('Amount')).toHaveValue('10.00');
+
+    rerender(<ExpenseForm key="new" categories={categories} onSubmit={vi.fn()} />);
+
+    expect(screen.getByLabelText('Amount')).toHaveValue('');
+    expect(screen.getByLabelText('Note')).toHaveValue('');
   });
 });

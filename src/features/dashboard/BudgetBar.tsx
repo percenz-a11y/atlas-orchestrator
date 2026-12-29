@@ -44,7 +44,14 @@ export function BudgetBar({ status, currencyCode, locale }: BudgetBarProps) {
       ) : (
         <span>
           {spent} of {budget} spent
-          {status.isOverBudget && <strong role="alert"> ⚠ Over budget</strong>}
+          {status.isOverBudget ? (
+            <strong role="alert">
+              {' '}
+              ⚠ Over budget by {formatCents(Math.abs(status.remainingCents ?? 0), currencyCode, locale)}
+            </strong>
+          ) : (
+            <> · {formatCents(status.remainingCents ?? 0, currencyCode, locale)} remaining</>
+          )}
         </span>
       )}
     </div>

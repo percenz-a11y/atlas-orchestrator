@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { Category } from '../../types/models';
 import type { CategoryInput } from '../../domain/validation';
+import { parseAmountToCents } from '../../domain/currency';
 
 const DEFAULT_COLOR = '#3366cc';
+const INVALID_BUDGET_MESSAGE = 'Monthly budget must be a non-negative number with at most 2 decimal places.';
 
 export interface CategoryManagerProps {
   categories: Category[];
@@ -12,19 +14,49 @@ export interface CategoryManagerProps {
   remove: (id: string) => Promise<boolean>;
 }
 
+/** Parses a budget input the same way expense amounts are parsed: '' -> null (no budget), else a strict cents parse. */
+function parseBudgetInput(raw: string): { ok: true; value: number | null } | { ok: false } {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  const parsed = parseAmountToCents(trimmed);
+  if (parsed === null) return { ok: false };
+  return { ok: true, value: parsed };
+}
+
 export function CategoryManager({ categories, error, add, update, remove }: CategoryManagerProps) {
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(DEFAULT_COLOR);
   const [newBudget, setNewBudget] = useState('');
+  const [newBudgetError, setNewBudgetError] = useState<string | null>(null);
+  const [rowBudgetErrors, setRowBudgetErrors] = useState<Record<string, string>>({});
 
   async function handleAdd() {
-    const monthlyBudget = newBudget.trim() === '' ? null : Math.round(Number(newBudget) * 100);
-    const ok = await add({ name: newName, color: newColor, monthlyBudget });
+    const parsed = parseBudgetInput(newBudget);
+    if (!parsed.ok) {
+      setNewBudgetError(INVALID_BUDGET_MESSAGE);
+      return;
+    }
+    setNewBudgetError(null);
+    const ok = await add({ name: newName, color: newColor, monthlyBudget: parsed.value });
     if (ok) {
       setNewName('');
       setNewColor(DEFAULT_COLOR);
       setNewBudget('');
     }
+  }
+
+  function handleRowBudgetBlur(category: Category, raw: string) {
+    const parsed = parseBudgetInput(raw);
+    if (!parsed.ok) {
+      setRowBudgetErrors((prev) => ({ ...prev, [category.id]: INVALID_BUDGET_MESSAGE }));
+      return;
+    }
+    setRowBudgetErrors((prev) => {
+      const next = { ...prev };
+      delete next[category.id];
+      return next;
+    });
+    void update(category.id, { monthlyBudget: parsed.value });
   }
 
   return (
@@ -62,13 +94,10 @@ export function CategoryManager({ categories, error, add, update, remove }: Cate
                 step="0.01"
                 placeholder="No budget set"
                 defaultValue={category.monthlyBudget === null ? '' : (category.monthlyBudget / 100).toFixed(2)}
-                onBlur={(e) => {
-                  const value = e.target.value.trim();
-                  const monthlyBudget = value === '' ? null : Math.round(Number(value) * 100);
-                  void update(category.id, { monthlyBudget });
-                }}
+                onBlur={(e) => handleRowBudgetBlur(category, e.target.value)}
               />
             </label>
+            {rowBudgetErrors[category.id] && <span role="alert">{rowBudgetErrors[category.id]}</span>}
             {category.monthlyBudget === null && <span>No budget set</span>}
             <button type="button" onClick={() => void remove(category.id)}>
               Delete
@@ -103,6 +132,7 @@ export function CategoryManager({ categories, error, add, update, remove }: Cate
             onChange={(e) => setNewBudget(e.target.value)}
           />
         </label>
+        {newBudgetError && <span role="alert">{newBudgetError}</span>}
         <button type="submit">Add category</button>
       </form>
     </section>

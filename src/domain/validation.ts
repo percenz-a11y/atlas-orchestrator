@@ -21,7 +21,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Whether Intl.NumberFormat can actually use this locale without throwing a RangeError. */
+function isValidLocale(locale: string): boolean {
+  try {
+    new Intl.NumberFormat(locale);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Control character code points to strip from free text, keeping tab (9),
@@ -163,8 +173,8 @@ export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
     if (typeof settingsRaw.currencyCode !== 'string' || !isSupportedCurrency(settingsRaw.currencyCode)) {
       errors.push({ path: 'settings.currencyCode', message: 'settings.currencyCode is not a supported currency.' });
     }
-    if (typeof settingsRaw.locale !== 'string' || settingsRaw.locale.length === 0) {
-      errors.push({ path: 'settings.locale', message: 'settings.locale must be a non-empty string.' });
+    if (typeof settingsRaw.locale !== 'string' || settingsRaw.locale.length === 0 || !isValidLocale(settingsRaw.locale)) {
+      errors.push({ path: 'settings.locale', message: 'settings.locale must be a valid BCP 47 locale string.' });
     }
   }
 
