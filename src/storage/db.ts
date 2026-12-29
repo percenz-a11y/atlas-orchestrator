@@ -57,9 +57,14 @@ export function openDb(): Promise<IDBDatabase> {
 
     request.onsuccess = () => {
       openConnection = request.result;
-      // If another tab needs a newer schema version, close this connection so
-      // its upgrade isn't blocked; the next openDb() call here will reopen
-      // fresh and pick up the new schema via onupgradeneeded.
+      // Fires when another connection (another tab, or this same tab running
+      // newer app code with a higher DB_VERSION) requests a version change.
+      // We just get out of the way: close this connection so we don't block
+      // that upgrade indefinitely, and clear the cached promise so the next
+      // openDb() call here reopens a fresh connection (still at this build's
+      // own DB_VERSION -- reopening doesn't by itself make this tab aware of
+      // a schema a newer build introduced; only code built against that
+      // higher DB_VERSION can run its own onupgradeneeded migration).
       openConnection.onversionchange = () => {
         openConnection?.close();
         openConnection = null;

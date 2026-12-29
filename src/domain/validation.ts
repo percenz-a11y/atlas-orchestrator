@@ -14,10 +14,25 @@ export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5MB
 export const MAX_NOTE_LENGTH = 200;
 export const MAX_CATEGORY_NAME_LENGTH = 60;
 export const MAX_ID_LENGTH = 100;
+export const MAX_TIMESTAMP_LENGTH = 50;
+
+/**
+ * Ceiling for any single monetary value (an expense amount or a category
+ * budget), in cents: $1,000,000,000.00. Individually-safe-integer amounts can
+ * still silently lose precision once summed (domain/budget.ts adds many of
+ * these together) -- two values near Number.MAX_SAFE_INTEGER (~9.007e15) are
+ * enough to overflow on their own. This bound, combined with
+ * MAX_IMPORT_FILE_BYTES capping how many records a single import can ever
+ * contain (on the order of tens of thousands at most), keeps every
+ * structurally-reachable aggregate sum far inside Number.MAX_SAFE_INTEGER
+ * while still being far larger than any real personal (or small business)
+ * expense or budget.
+ */
+export const MAX_AMOUNT_CENTS = 100_000_000_000; // $1,000,000,000.00
 
 /** Whether Date.parse can make sense of this string at all (used for imported createdAt/updatedAt). */
 function isValidTimestamp(s: string): boolean {
-  return !Number.isNaN(Date.parse(s));
+  return s.length <= MAX_TIMESTAMP_LENGTH && !Number.isNaN(Date.parse(s));
 }
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -26,8 +41,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+/** For monetary fields (expense amounts, category budgets): bounded well below Number.MAX_SAFE_INTEGER so aggregation can't silently overflow. */
+function isValidAmountCents(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_AMOUNT_CENTS;
 }
 
 /** Whether Intl.NumberFormat can actually use this locale without throwing a RangeError. */
@@ -73,8 +89,11 @@ export function validateExpenseInput(input: unknown): ValidationResult<ExpenseIn
   }
 
   const amountCents = input.amountCents;
-  if (!isNonNegativeInteger(amountCents)) {
-    errors.push({ path: 'amountCents', message: 'Amount must be a non-negative integer number of cents.' });
+  if (!isValidAmountCents(amountCents)) {
+    errors.push({
+      path: 'amountCents',
+      message: `Amount must be a non-negative integer number of cents, at most ${MAX_AMOUNT_CENTS}.`,
+    });
   }
 
   const date = input.date;
@@ -131,8 +150,11 @@ export function validateCategoryInput(input: unknown): ValidationResult<Category
   }
 
   const monthlyBudget = input.monthlyBudget;
-  if (monthlyBudget !== null && !isNonNegativeInteger(monthlyBudget)) {
-    errors.push({ path: 'monthlyBudget', message: 'Monthly budget must be null or a non-negative integer number of cents.' });
+  if (monthlyBudget !== null && !isValidAmountCents(monthlyBudget)) {
+    errors.push({
+      path: 'monthlyBudget',
+      message: `Monthly budget must be null or a non-negative integer number of cents, at most ${MAX_AMOUNT_CENTS}.`,
+    });
   }
 
   if (errors.length > 0) return { ok: false, errors };
@@ -181,6 +203,9 @@ export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
     }
     if (typeof settingsRaw.locale !== 'string' || settingsRaw.locale.length === 0 || !isValidLocale(settingsRaw.locale)) {
       errors.push({ path: 'settings.locale', message: 'settings.locale must be a valid BCP 47 locale string.' });
+    }
+    if (typeof settingsRaw.updatedAt !== 'string' || !isValidTimestamp(settingsRaw.updatedAt)) {
+      errors.push({ path: 'settings.updatedAt', message: 'settings.updatedAt must be a valid timestamp string.' });
     }
   }
 

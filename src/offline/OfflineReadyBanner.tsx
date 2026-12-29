@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useOfflineReady } from './useOfflineReady';
 
 export function OfflineReadyBanner() {
-  const { offlineReady, needRefresh, registrationError, updateNow } = useOfflineReady();
+  const { offlineReady, needRefresh, registrationError, updateError, updateNow } = useOfflineReady();
   const [dismissed, setDismissed] = useState(false);
 
   if (registrationError && !dismissed) {
@@ -23,6 +23,7 @@ export function OfflineReadyBanner() {
         <button type="button" onClick={updateNow}>
           Reload to update
         </button>
+        {updateError && <span role="alert"> Failed to update: {updateError}. You can keep using the current version.</span>}
       </div>
     );
   }

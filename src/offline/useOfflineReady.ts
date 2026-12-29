@@ -7,6 +7,8 @@ export interface OfflineReadyState {
   needRefresh: boolean;
   /** Set if service worker registration itself failed; offline support is simply unavailable, not a crash. */
   registrationError: string | null;
+  /** Set if applying an available update (updateNow()) itself failed. */
+  updateError: string | null;
   updateNow: () => void;
 }
 
@@ -14,6 +16,7 @@ export function useOfflineReady(): OfflineReadyState {
   const [offlineReady, setOfflineReady] = useState(false);
   const [needRefresh, setNeedRefresh] = useState(false);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateServiceWorker, setUpdateServiceWorker] = useState<((reload?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -32,8 +35,11 @@ export function useOfflineReady(): OfflineReadyState {
   }, []);
 
   function updateNow() {
-    void updateServiceWorker?.(true);
+    setUpdateError(null);
+    updateServiceWorker?.(true).catch((error: unknown) => {
+      setUpdateError(error instanceof Error ? error.message : 'Failed to apply the update.');
+    });
   }
 
-  return { offlineReady, needRefresh, registrationError, updateNow };
+  return { offlineReady, needRefresh, registrationError, updateError, updateNow };
 }

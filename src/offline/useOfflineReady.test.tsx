@@ -7,10 +7,12 @@ let capturedCallbacks: {
   onRegisterError?: (error: unknown) => void;
 } = {};
 
+let updateImpl: (reload?: boolean) => Promise<void> = async () => {};
+
 vi.mock('virtual:pwa-register', () => ({
   registerSW: (options: typeof capturedCallbacks) => {
     capturedCallbacks = options;
-    return vi.fn();
+    return (reload?: boolean) => updateImpl(reload);
   },
 }));
 
@@ -18,12 +20,14 @@ vi.mock('virtual:pwa-register', () => ({
 const { useOfflineReady } = await import('./useOfflineReady');
 
 function Probe() {
-  const { offlineReady, needRefresh, registrationError } = useOfflineReady();
+  const { offlineReady, needRefresh, registrationError, updateError, updateNow } = useOfflineReady();
   return (
     <div>
       <span data-testid="offline-ready">{String(offlineReady)}</span>
       <span data-testid="need-refresh">{String(needRefresh)}</span>
       <span data-testid="registration-error">{registrationError ?? ''}</span>
+      <span data-testid="update-error">{updateError ?? ''}</span>
+      <button onClick={updateNow}>update now</button>
     </div>
   );
 }
@@ -63,5 +67,23 @@ describe('useOfflineReady', () => {
     });
 
     await waitFor(() => expect(screen.getByTestId('registration-error')).toHaveTextContent('network request failed'));
+  });
+
+  it('surfaces an update error instead of discarding it silently when applying an update fails', async () => {
+    updateImpl = async () => {
+      throw new Error('failed to activate new service worker');
+    };
+    const user = (await import('@testing-library/user-event')).default.setup();
+    render(<Probe />);
+
+    expect(screen.getByTestId('update-error')).toHaveTextContent('');
+
+    await user.click(screen.getByRole('button', { name: 'update now' }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('update-error')).toHaveTextContent('failed to activate new service worker'),
+    );
+
+    updateImpl = async () => {}; // reset for subsequent tests
   });
 });

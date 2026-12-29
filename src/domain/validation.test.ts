@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION } from '../types/models';
 import {
+  MAX_AMOUNT_CENTS,
   MAX_NOTE_LENGTH,
   validateBackupFile,
   validateCategoryInput,
@@ -28,6 +29,16 @@ describe('validateExpenseInput', () => {
   it('rejects an amount beyond Number.MAX_SAFE_INTEGER', () => {
     const result = validateExpenseInput({ ...valid, amountCents: Number.MAX_SAFE_INTEGER + 2 });
     expect(result.ok).toBe(false);
+  });
+
+  it('rejects an amount beyond MAX_AMOUNT_CENTS even though it is still a safe integer', () => {
+    const result = validateExpenseInput({ ...valid, amountCents: MAX_AMOUNT_CENTS + 1 });
+    expect(result.ok).toBe(false);
+  });
+
+  it('accepts an amount exactly at MAX_AMOUNT_CENTS', () => {
+    const result = validateExpenseInput({ ...valid, amountCents: MAX_AMOUNT_CENTS });
+    expect(result.ok).toBe(true);
   });
 
   it('rejects an invalid date', () => {
@@ -123,6 +134,32 @@ describe('validateBackupFile', () => {
   it('rejects an expense amount beyond Number.MAX_SAFE_INTEGER', () => {
     const backup = validBackup();
     backup.expenses[0].amountCents = Number.MAX_SAFE_INTEGER + 2;
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects the exact adversarial backup that previously caused silent aggregate-sum precision loss (amountCents at Number.MAX_SAFE_INTEGER)', () => {
+    // Two individually-"safe" amounts (Number.MAX_SAFE_INTEGER and 2) sum to a
+    // value that can no longer be represented exactly as a double -- this must
+    // now be rejected at import time (MAX_AMOUNT_CENTS), not merely produce a
+    // wrong total later in domain/budget.ts.
+    const backup = validBackup();
+    backup.expenses[0].amountCents = Number.MAX_SAFE_INTEGER;
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a settings.updatedAt that is not a valid timestamp', () => {
+    const backup = validBackup();
+    backup.settings.updatedAt = 'garbage';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.path === 'settings.updatedAt')).toBe(true);
+  });
+
+  it('rejects an oversized timestamp string', () => {
+    const backup = validBackup();
+    backup.expenses[0].createdAt = '2024-01-01T00:00:00.000Z'.padEnd(51, '0');
     const result = validateBackupFile(backup);
     expect(result.ok).toBe(false);
   });

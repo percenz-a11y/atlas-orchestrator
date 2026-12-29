@@ -34,13 +34,15 @@ describe('openDb / runMigrations', () => {
   });
 
   it('closes the connection and clears cached state when a versionchange event fires', async () => {
+    // This tests the onversionchange handler's own effect directly (fires
+    // the event on the live connection), not a genuine competing upgrade from
+    // a second connection at a higher version -- there is currently only one
+    // schema version (DB_VERSION = 1), so there is nothing for a real second
+    // connection to upgrade to. A real two-connection upgrade scenario would
+    // need a second schema version to exist first.
     const first = await openDb();
     expect(first.version).toBe(DB_VERSION);
 
-    // Simulates another tab/process requesting a schema upgrade: fired
-    // directly (rather than via a real second indexedDB.open at a higher
-    // version) so this test doesn't permanently bump the real database's
-    // version out of sync with the DB_VERSION constant for later tests/calls.
     first.onversionchange?.(new Event('versionchange') as IDBVersionChangeEvent);
 
     // The next openDb() call must reopen rather than reuse the closed connection.
