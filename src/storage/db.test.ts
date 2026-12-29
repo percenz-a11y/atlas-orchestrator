@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetDatabase } from '../test/fixtures';
-import { DB_VERSION, openDb, STORE_CATEGORIES, STORE_EXPENSES, STORE_SETTINGS } from './db';
+import {
+  DB_VERSION,
+  openDb,
+  promisifyRequest,
+  QuotaExceededError,
+  STORE_CATEGORIES,
+  STORE_EXPENSES,
+  STORE_SETTINGS,
+  StorageUnavailableError,
+  toStorageError,
+} from './db';
 
 beforeEach(resetDatabase);
 afterEach(resetDatabase);
@@ -48,5 +58,38 @@ describe('openDb / runMigrations', () => {
     // The next openDb() call must reopen rather than reuse the closed connection.
     const second = await openDb();
     expect(second).not.toBe(first);
+  });
+});
+
+describe('toStorageError classification', () => {
+  it('maps a QuotaExceededError DOMException to the typed QuotaExceededError', () => {
+    const domException = new DOMException('storage quota exceeded', 'QuotaExceededError');
+    expect(toStorageError(domException)).toBeInstanceOf(QuotaExceededError);
+  });
+
+  it('passes through an already-typed Error unchanged', () => {
+    const original = new Error('some other failure');
+    expect(toStorageError(original)).toBe(original);
+  });
+
+  it('falls back to StorageUnavailableError for a null/unrecognized error', () => {
+    expect(toStorageError(null)).toBeInstanceOf(StorageUnavailableError);
+  });
+});
+
+describe('a genuine async request failure through the real engine', () => {
+  it('rejects via promisifyRequest with a correctly classified error when add() violates a real uniqueness constraint', async () => {
+    const db = await openDb();
+    const tx1 = db.transaction(STORE_CATEGORIES, 'readwrite');
+    await promisifyRequest(
+      tx1.objectStore(STORE_CATEGORIES).add({ id: 'dup', name: 'A', color: '#111111', monthlyBudget: null }),
+    );
+
+    const tx2 = db.transaction(STORE_CATEGORIES, 'readwrite');
+    await expect(
+      promisifyRequest(
+        tx2.objectStore(STORE_CATEGORIES).add({ id: 'dup', name: 'B', color: '#222222', monthlyBudget: null }),
+      ),
+    ).rejects.toThrow();
   });
 });

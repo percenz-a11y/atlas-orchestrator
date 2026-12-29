@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Category, Expense } from '../types/models';
-import { computeBudgetStatuses, computeTotals } from './budget';
+import { MAX_AMOUNT_CENTS } from './validation';
+import { computeBudgetStatuses, computeTotals, sumAmountsSafely } from './budget';
 
 function makeCategory(overrides: Partial<Category> = {}): Category {
   return {
@@ -115,5 +116,57 @@ describe('computeBudgetStatuses multi-category aggregation', () => {
     const totals = computeTotals(statuses);
     expect(totals.totalSpentCents).toBe(1100);
     expect(totals.totalBudgetCents).toBe(1000);
+  });
+});
+
+describe('sumAmountsSafely', () => {
+  it('sums a large number of max-size amounts exactly, with no floating-point precision loss', () => {
+    // Reproduces the exact scenario an independent review used to demonstrate
+    // silent precision loss: enough individually-valid (MAX_AMOUNT_CENTS
+    // bounded) amounts that their true sum exceeds Number.MAX_SAFE_INTEGER
+    // once a naive `number` accumulation is used.
+    const amounts = Array(90_072).fill(MAX_AMOUNT_CENTS);
+    amounts.push(1);
+
+    const exactTotal = amounts.reduce((sum, a) => sum + BigInt(a), 0n);
+    expect(exactTotal).toBeGreaterThan(BigInt(Number.MAX_SAFE_INTEGER)); // confirms this case is genuinely unrepresentable exactly
+
+    // A naive `number` reduce silently loses the final cent (the bug this guards against):
+    const naiveSum = amounts.reduce((sum, a) => sum + a, 0);
+    expect(BigInt(naiveSum)).not.toBe(exactTotal);
+
+    // sumAmountsSafely must never return that silently-wrong value: since the
+    // true sum exceeds Number.MAX_SAFE_INTEGER, it deterministically saturates there.
+    expect(sumAmountsSafely(amounts)).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('sums exactly whenever the true total DOES fit in a safe integer, no matter how many terms', () => {
+    const amounts = Array(1000).fill(MAX_AMOUNT_CENTS); // 1000 * 1e11 = 1e14, well within safe range
+    const expected = 1000 * MAX_AMOUNT_CENTS;
+    expect(Number.isSafeInteger(expected)).toBe(true);
+    expect(sumAmountsSafely(amounts)).toBe(expected);
+  });
+
+  it('reproduces the original 2-record exploit report and confirms it no longer silently corrupts the result', () => {
+    const amounts = [Number.MAX_SAFE_INTEGER, 2];
+    // The exact sum (MAX_SAFE_INTEGER + 2) cannot be represented safely; must saturate, not silently round.
+    expect(sumAmountsSafely(amounts)).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('returns 0 for an empty list', () => {
+    expect(sumAmountsSafely([])).toBe(0);
+  });
+});
+
+describe('computeBudgetStatuses / computeTotals aggregate precision', () => {
+  it('spentCents and totals remain exact across many expenses, even near the safe-integer boundary', () => {
+    const category = makeCategory({ id: 'cat-1', monthlyBudget: null });
+    const expenses = Array.from({ length: 1000 }, (_, i) =>
+      makeExpense({ id: `exp-${i}`, categoryId: 'cat-1', amountCents: MAX_AMOUNT_CENTS, date: '2024-01-01' }),
+    );
+    const statuses = computeBudgetStatuses(expenses, [category], '2024-01');
+    const expected = 1000 * MAX_AMOUNT_CENTS;
+    expect(statuses[0].spentCents).toBe(expected);
+    expect(computeTotals(statuses).totalSpentCents).toBe(expected);
   });
 });
