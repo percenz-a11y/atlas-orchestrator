@@ -127,6 +127,37 @@ describe('validateBackupFile', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('rejects a category id longer than the max length', () => {
+    const backup = validBackup();
+    backup.categories[0].id = 'x'.repeat(101);
+    backup.expenses[0].categoryId = backup.categories[0].id;
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an expense id longer than the max length', () => {
+    const backup = validBackup();
+    backup.expenses[0].id = 'x'.repeat(101);
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an unparseable createdAt timestamp instead of silently substituting the current time', () => {
+    const backup = validBackup();
+    backup.expenses[0].createdAt = 'not-a-timestamp';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.path.endsWith('createdAt'))).toBe(true);
+  });
+
+  it('rejects an unparseable updatedAt timestamp on a category', () => {
+    const backup = validBackup();
+    backup.categories[0].updatedAt = 'not-a-timestamp';
+    const result = validateBackupFile(backup);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.some((e) => e.path.endsWith('updatedAt'))).toBe(true);
+  });
+
   it('rejects duplicate category ids', () => {
     const backup = validBackup();
     backup.categories.push({ ...backup.categories[0] });

@@ -13,6 +13,12 @@ export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: 
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5MB
 export const MAX_NOTE_LENGTH = 200;
 export const MAX_CATEGORY_NAME_LENGTH = 60;
+export const MAX_ID_LENGTH = 100;
+
+/** Whether Date.parse can make sense of this string at all (used for imported createdAt/updatedAt). */
+function isValidTimestamp(s: string): boolean {
+  return !Number.isNaN(Date.parse(s));
+}
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -189,6 +195,10 @@ export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
         errors.push({ path: `categories[${index}].id`, message: 'Category id must be a non-empty string.' });
         return;
       }
+      if (entry.id.length > MAX_ID_LENGTH) {
+        errors.push({ path: `categories[${index}].id`, message: `Category id must be at most ${MAX_ID_LENGTH} characters.` });
+        return;
+      }
       if (categoryIds.has(entry.id)) {
         errors.push({ path: `categories[${index}].id`, message: `Duplicate category id "${entry.id}".` });
         return;
@@ -198,6 +208,14 @@ export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
         result.errors.forEach((e) =>
           errors.push({ path: `categories[${index}].${e.path}`, message: e.message }),
         );
+        return;
+      }
+      if (entry.createdAt !== undefined && (typeof entry.createdAt !== 'string' || !isValidTimestamp(entry.createdAt))) {
+        errors.push({ path: `categories[${index}].createdAt`, message: 'createdAt must be a valid timestamp string.' });
+        return;
+      }
+      if (entry.updatedAt !== undefined && (typeof entry.updatedAt !== 'string' || !isValidTimestamp(entry.updatedAt))) {
+        errors.push({ path: `categories[${index}].updatedAt`, message: 'updatedAt must be a valid timestamp string.' });
         return;
       }
       categoryIds.add(entry.id);
@@ -218,6 +236,10 @@ export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
         errors.push({ path: `expenses[${index}].id`, message: 'Expense id must be a non-empty string.' });
         return;
       }
+      if (entry.id.length > MAX_ID_LENGTH) {
+        errors.push({ path: `expenses[${index}].id`, message: `Expense id must be at most ${MAX_ID_LENGTH} characters.` });
+        return;
+      }
       if (expenseIds.has(entry.id)) {
         errors.push({ path: `expenses[${index}].id`, message: `Duplicate expense id "${entry.id}".` });
         return;
@@ -234,6 +256,14 @@ export function validateBackupFile(raw: unknown): ValidationResult<BackupFile> {
           path: `expenses[${index}].categoryId`,
           message: `References category id "${result.value.categoryId}" which does not exist in this backup file.`,
         });
+        return;
+      }
+      if (entry.createdAt !== undefined && (typeof entry.createdAt !== 'string' || !isValidTimestamp(entry.createdAt))) {
+        errors.push({ path: `expenses[${index}].createdAt`, message: 'createdAt must be a valid timestamp string.' });
+        return;
+      }
+      if (entry.updatedAt !== undefined && (typeof entry.updatedAt !== 'string' || !isValidTimestamp(entry.updatedAt))) {
+        errors.push({ path: `expenses[${index}].updatedAt`, message: 'updatedAt must be a valid timestamp string.' });
         return;
       }
       expenseIds.add(entry.id);

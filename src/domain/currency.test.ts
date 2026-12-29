@@ -59,6 +59,19 @@ describe('formatCents currency-change policy', () => {
     expect(formatCents(1000, 'JPY', 'en-US')).toContain('10');
     expect(formatCents(1000, 'USD', 'en-US')).toContain('10.00');
   });
+
+  it('always shows 2 decimal places, even for a currency whose default display precision is 0 (JPY)', () => {
+    expect(formatCents(1000, 'JPY', 'en-US')).toContain('10.00');
+  });
+
+  it('never silently rounds a stored sub-unit amount away to zero display, regardless of currency', () => {
+    // A stored amount of 1 (one hundredth of a unit) must remain visible. Under
+    // JPY's real-world 0-decimal default, Intl.NumberFormat would otherwise
+    // round 0.01 down to "¥0" -- indistinguishable from an actual zero amount.
+    const formatted = formatCents(1, 'JPY', 'en-US');
+    expect(formatted).not.toMatch(/¥\s*0(?!\.)/);
+    expect(formatted).toContain('0.01');
+  });
 });
 
 describe('isSupportedCurrency', () => {

@@ -67,6 +67,13 @@ stand-in.
   current data (expenses, categories, settings) after the entire file is
   validated — not merged with what's already there. This cannot be undone,
   which the Restore UI states explicitly before it proceeds.
+- **Back up regularly — this is the only copy of your data.** All data lives
+  in this browser's IndexedDB for this origin. Browsers can evict that
+  storage under disk pressure (especially in private/incognito windows, or if
+  you haven't interacted with the site recently), and clearing site data or
+  browser history deletes it outright. There is no server copy. Export a JSON
+  backup (Settings → Backup & restore) periodically and before clearing
+  browser data, switching browsers/devices, or reinstalling.
 - **Dates** are stored as plain `YYYY-MM-DD` with no time or timezone
   component. Any valid calendar date is accepted, including future dates
   (e.g. for planned/recurring expenses).

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetDatabase } from '../test/fixtures';
-import { openDb, STORE_CATEGORIES, STORE_EXPENSES, STORE_SETTINGS } from './db';
+import { DB_VERSION, openDb, STORE_CATEGORIES, STORE_EXPENSES, STORE_SETTINGS } from './db';
 
 beforeEach(resetDatabase);
 afterEach(resetDatabase);
@@ -31,5 +31,20 @@ describe('openDb / runMigrations', () => {
     const first = await openDb();
     const second = await openDb();
     expect(first).toBe(second);
+  });
+
+  it('closes the connection and clears cached state when a versionchange event fires', async () => {
+    const first = await openDb();
+    expect(first.version).toBe(DB_VERSION);
+
+    // Simulates another tab/process requesting a schema upgrade: fired
+    // directly (rather than via a real second indexedDB.open at a higher
+    // version) so this test doesn't permanently bump the real database's
+    // version out of sync with the DB_VERSION constant for later tests/calls.
+    first.onversionchange?.(new Event('versionchange') as IDBVersionChangeEvent);
+
+    // The next openDb() call must reopen rather than reuse the closed connection.
+    const second = await openDb();
+    expect(second).not.toBe(first);
   });
 });

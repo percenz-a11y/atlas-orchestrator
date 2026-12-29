@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 
-let capturedCallbacks: { onOfflineReady?: () => void; onNeedRefresh?: () => void } = {};
+let capturedCallbacks: {
+  onOfflineReady?: () => void;
+  onNeedRefresh?: () => void;
+  onRegisterError?: (error: unknown) => void;
+} = {};
 
 vi.mock('virtual:pwa-register', () => ({
-  registerSW: (options: { onOfflineReady?: () => void; onNeedRefresh?: () => void }) => {
+  registerSW: (options: typeof capturedCallbacks) => {
     capturedCallbacks = options;
     return vi.fn();
   },
@@ -14,11 +18,12 @@ vi.mock('virtual:pwa-register', () => ({
 const { useOfflineReady } = await import('./useOfflineReady');
 
 function Probe() {
-  const { offlineReady, needRefresh } = useOfflineReady();
+  const { offlineReady, needRefresh, registrationError } = useOfflineReady();
   return (
     <div>
       <span data-testid="offline-ready">{String(offlineReady)}</span>
       <span data-testid="need-refresh">{String(needRefresh)}</span>
+      <span data-testid="registration-error">{registrationError ?? ''}</span>
     </div>
   );
 }
@@ -46,5 +51,17 @@ describe('useOfflineReady', () => {
     });
 
     await waitFor(() => expect(screen.getByTestId('need-refresh')).toHaveTextContent('true'));
+  });
+
+  it('surfaces a registration error instead of failing silently when the service worker fails to register', async () => {
+    render(<Probe />);
+
+    expect(screen.getByTestId('registration-error')).toHaveTextContent('');
+
+    act(() => {
+      capturedCallbacks.onRegisterError?.(new Error('network request failed'));
+    });
+
+    await waitFor(() => expect(screen.getByTestId('registration-error')).toHaveTextContent('network request failed'));
   });
 });

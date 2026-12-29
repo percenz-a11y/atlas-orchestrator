@@ -65,4 +65,31 @@ describe('restoreAll', () => {
     expect(expenses).toHaveLength(1);
     expect(expenses[0].note).toBe('seed');
   });
+
+  it('leaves existing data untouched when a write fails partway through the transaction', async () => {
+    const seededCategory = await createCategory({ name: 'Keep Me', color: '#445566', monthlyBudget: 1000 });
+    await createExpense({ amountCents: 500, date: '2024-01-10', categoryId: seededCategory.id, note: 'seed' });
+
+    const validated = validateBackupFile(validBackupPayload());
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+
+    // A function can't be structured-cloned, so IndexedDB genuinely rejects
+    // this write (a real engine-level failure, not a mocked one) -- exercising
+    // the real abort/rollback path, including the earlier `.clear()` calls
+    // already issued in the same transaction (restoreAll.ts).
+    const poisoned = {
+      ...validated.value,
+      categories: [{ ...validated.value.categories[0], color: (() => {}) as unknown as string }],
+    };
+
+    await expect(restoreAll(poisoned)).rejects.toThrow();
+
+    const categories = await listCategories();
+    const expenses = await listExpenses();
+    expect(categories).toHaveLength(1);
+    expect(categories[0].name).toBe('Keep Me');
+    expect(expenses).toHaveLength(1);
+    expect(expenses[0].note).toBe('seed');
+  });
 });

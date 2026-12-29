@@ -30,10 +30,21 @@ export function isSupportedCurrency(code: string): code is SupportedCurrency {
  * structurally impossible for changing the configured currency to reinterpret
  * a stored value — the storage scale never depended on currency in the first
  * place. See domain/validation.ts and storage/ for the write path.
+ *
+ * minimumFractionDigits/maximumFractionDigits are pinned to 2 (overriding
+ * Intl.NumberFormat's currency-specific default, e.g. 0 for JPY) so display
+ * is consistent with that fixed 2-decimal storage scale for every supported
+ * currency: a stored amount of 1 (one hundredth of a unit) always renders as
+ * a nonzero value, never silently rounds away to e.g. "¥0".
  */
 export function formatCents(amountCents: number, currencyCode: SupportedCurrency, locale: string): string {
   const major = amountCents / 100;
-  return new Intl.NumberFormat(locale, { style: 'currency', currency: currencyCode }).format(major);
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: currencyCode,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(major);
 }
 
 /**
