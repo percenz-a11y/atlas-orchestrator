@@ -75,6 +75,17 @@ describe('toStorageError classification', () => {
   it('falls back to StorageUnavailableError for a null/unrecognized error', () => {
     expect(toStorageError(null)).toBeInstanceOf(StorageUnavailableError);
   });
+
+  it('classifies an Error-like object by duck-typing, not instanceof (guards against cross-realm instanceof failures)', () => {
+    // A plain object shaped like an Error, deliberately NOT an instance of
+    // this realm's Error class -- simulates a DOMException constructed in a
+    // different realm (e.g. a bundled/internal Node binding) than the one
+    // `instanceof Error` would check against here.
+    const crossRealmLike = { name: 'ConstraintError', message: 'constraint violated' };
+    const result = toStorageError(crossRealmLike as unknown as DOMException);
+    expect(result).toBe(crossRealmLike);
+    expect(result.name).toBe('ConstraintError');
+  });
 });
 
 describe('a genuine async request failure through the real engine', () => {
@@ -86,10 +97,22 @@ describe('a genuine async request failure through the real engine', () => {
     );
 
     const tx2 = db.transaction(STORE_CATEGORIES, 'readwrite');
-    await expect(
-      promisifyRequest(
+    let rejection: unknown;
+    try {
+      await promisifyRequest(
         tx2.objectStore(STORE_CATEGORIES).add({ id: 'dup', name: 'B', color: '#222222', monthlyBudget: null }),
-      ),
-    ).rejects.toThrow();
+      );
+    } catch (error) {
+      rejection = error;
+    }
+    // toStorageError only special-cases QuotaExceededError and passes through
+    // any other real Error/DOMException unchanged -- so a genuine
+    // ConstraintError from the engine must surface with that exact name, not
+    // be genericized away. Deliberately NOT asserting `instanceof Error`
+    // here: fake-indexeddb's DOMException and this test file's `Error` can be
+    // different realms, which is exactly the cross-realm gap toStorageError's
+    // duck-typing (not instanceof) is designed to handle correctly.
+    expect(rejection).not.toBeNull();
+    expect((rejection as { name?: unknown }).name).toBe('ConstraintError');
   });
 });

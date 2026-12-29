@@ -87,9 +87,30 @@ export function openDb(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+function looksLikeError(value: unknown): value is Error {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { name?: unknown }).name === 'string' &&
+    typeof (value as { message?: unknown }).message === 'string'
+  );
+}
+
+/**
+ * Classifies an IndexedDB request/transaction error. Uses duck-typing
+ * (looksLikeError) rather than `instanceof Error` deliberately: IDBRequest
+ * errors are DOMExceptions, and `instanceof` checks on builtins can fail
+ * across realms (e.g. a DOMException constructed by one module's internal
+ * Node/browser binding vs. the `Error` global visible to this module in a
+ * test harness that mixes jsdom with a separate IndexedDB polyfill) even
+ * though the object is a perfectly real, well-formed error. Duck-typing
+ * avoids silently genericizing a real, already-classified error (e.g. a
+ * ConstraintError) into StorageUnavailableError just because of a realm
+ * mismatch.
+ */
 export function toStorageError(error: DOMException | Error | null): Error {
-  if (error && error.name === 'QuotaExceededError') return new QuotaExceededError();
-  if (error instanceof Error) return error;
+  if (looksLikeError(error) && error.name === 'QuotaExceededError') return new QuotaExceededError();
+  if (looksLikeError(error)) return error;
   return new StorageUnavailableError();
 }
 
